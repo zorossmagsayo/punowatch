@@ -1,0 +1,5 @@
+Require all denied
+<FilesMatch "\.(jpg|png|webp)$">
+    Require all granted
+</FilesMatch>
+Options -Indexes
