@@ -62,15 +62,23 @@ switch ($method) {
 
     case 'POST':
         [$siteId, $speciesId, $group, $qty, $date, $photo, $notes] = activity_input();
+        $pdo = db();
         try {
-            $stmt = db()->prepare('INSERT INTO planting_activities (site_id, species_id, group_name, quantity_planted, date_planted, photo_path, notes, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+            $pdo->beginTransaction();
+            $stmt = $pdo->prepare('INSERT INTO planting_activities (site_id, species_id, group_name, quantity_planted, date_planted, photo_path, notes, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
             $stmt->execute([$siteId, $speciesId, $group, $qty, $date, $photo, $notes, $user['id']]);
+            $activityId = (int)$pdo->lastInsertId();
+
+            $visit = $pdo->prepare('INSERT INTO monitoring_visits (activity_id, visit_date, alive_count, photo_path, notes, created_by) VALUES (?, ?, ?, NULL, NULL, ?)');
+            $visit->execute([$activityId, $date, $qty, $user['id']]);
+            $pdo->commit();
         } catch (PDOException $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
             // 23000 = foreign key constraint: the chosen site or species does not exist
             if ($e->getCode() === '23000') json_out(['error' => 'The chosen site or species does not exist'], 422);
             throw $e;
         }
-        json_out(['id' => (int)db()->lastInsertId()], 201);
+        json_out(['id' => $activityId], 201);
 
     case 'PUT':
         if (!$id) json_out(['error' => 'Missing id'], 400);
