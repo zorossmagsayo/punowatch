@@ -8,6 +8,7 @@
 -- Drop child tables first so this file can be re-imported locally in phpMyAdmin.
 DROP TABLE IF EXISTS monitoring_visits;
 DROP TABLE IF EXISTS planting_activities;
+DROP TABLE IF EXISTS history;
 -- Old table names (before the rename), so a database that already has them gets cleaned up too.
 DROP TABLE IF EXISTS checks;
 DROP TABLE IF EXISTS batches;
@@ -22,7 +23,8 @@ CREATE TABLE sites (
   name VARCHAR(100) NOT NULL,
   location VARCHAR(255) NOT NULL,
   description TEXT NULL,
-  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  archived_at TIMESTAMP NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Kinds of seedlings
@@ -30,7 +32,8 @@ CREATE TABLE species (
   id INT AUTO_INCREMENT PRIMARY KEY,
   common_name VARCHAR(100) NOT NULL,
   scientific_name VARCHAR(150) NULL,
-  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP 
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  archived_at TIMESTAMP NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Accounts. Only a hash of the password is stored, never the password itself.
@@ -55,7 +58,8 @@ CREATE TABLE planting_activities (
   notes TEXT NULL,
   created_by INT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (site_id) REFERENCES sites(id) ON DELETE CASCADE,
+  archived_at TIMESTAMP NULL,
+  FOREIGN KEY (site_id) REFERENCES sites(id) ON DELETE RESTRICT,
   FOREIGN KEY (species_id) REFERENCES species(id) ON DELETE RESTRICT,
   FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -70,8 +74,24 @@ CREATE TABLE monitoring_visits (
   notes TEXT NULL,
   created_by INT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (activity_id) REFERENCES planting_activities(id) ON DELETE CASCADE,
+  archived_at TIMESTAMP NULL,
+  FOREIGN KEY (activity_id) REFERENCES planting_activities(id) ON DELETE RESTRICT,
   FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Shared audit history for supported record changes.
+CREATE TABLE history (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NULL,
+  user_name VARCHAR(100) NOT NULL,
+  action ENUM('Add','Edit','Archive/Delete','Restore') NOT NULL,
+  page_name VARCHAR(40) NOT NULL,
+  entity_type VARCHAR(40) NOT NULL,
+  entity_id INT NOT NULL,
+  entity_label VARCHAR(255) NOT NULL,
+  occurred_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (occurred_at),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
  
 -- ---------- Sample data ----------

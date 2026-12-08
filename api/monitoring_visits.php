@@ -9,6 +9,7 @@ require __DIR__ . '/_db.php';
 require __DIR__ . '/_auth.php';
 require __DIR__ . '/photo.php';
 require __DIR__ . '/_rules.php';
+require __DIR__ . '/_history.php';
 $user = require_login();
 if (!in_array($_SERVER['REQUEST_METHOD'], ['GET', 'POST'], true)) require_role('officer');
 
@@ -21,7 +22,8 @@ const VISIT_SELECT = 'SELECT c.id, c.activity_id, c.visit_date, c.alive_count, c
                       FROM monitoring_visits c
                       JOIN planting_activities b ON b.id = c.activity_id
                       JOIN sites s ON s.id = b.site_id
-                      JOIN species sp ON sp.id = b.species_id';
+                      JOIN species sp ON sp.id = b.species_id
+                      WHERE c.archived_at IS NULL AND b.archived_at IS NULL AND s.archived_at IS NULL AND sp.archived_at IS NULL';
 
 // Reads and validates the JSON body. Returns [activity_id, date, alive_count, photo, notes] or stops with a 422.
 function visit_input(): array {
@@ -52,7 +54,7 @@ function visit_input(): array {
 switch ($method) {
     case 'GET':
         if ($id) {
-            $stmt = db()->prepare(VISIT_SELECT . ' WHERE c.id = ?');
+            $stmt = db()->prepare(VISIT_SELECT . ' AND c.id = ?');
             $stmt->execute([$id]);
             $row = $stmt->fetch();
             if (!$row) json_out(['error' => 'Monitoring visit not found'], 404);
@@ -64,18 +66,25 @@ switch ($method) {
         [$activityId, $date, $alive, $photo, $notes] = visit_input();
         $stmt = db()->prepare('INSERT INTO monitoring_visits (activity_id, visit_date, alive_count, photo_path, notes, created_by) VALUES (?, ?, ?, ?, ?, ?)');
         $stmt->execute([$activityId, $date, $alive, $photo, $notes, $user['id']]);
+        record_history($user, 'Add', 'Visits', 'visit', (int)db()->lastInsertId(), 'Visit ' . $date);
         json_out(['id' => (int)db()->lastInsertId()], 201);
 
     case 'PUT':
         if (!$id) json_out(['error' => 'Missing id'], 400);
         [$activityId, $date, $alive, $photo, $notes] = visit_input();
-        $stmt = db()->prepare('UPDATE monitoring_visits SET activity_id = ?, visit_date = ?, alive_count = ?, photo_path = ?, notes = ? WHERE id = ?');
+        $stmt = db()->prepare('UPDATE monitoring_visits SET activity_id = ?, visit_date = ?, alive_count = ?, photo_path = ?, notes = ? WHERE id = ? AND archived_at IS NULL');
         $stmt->execute([$activityId, $date, $alive, $photo, $notes, $id]);
+        record_history($user, 'Edit', 'Visits', 'visit', $id, 'Visit ' . $date);
         json_out(['ok' => true]);
 
     case 'DELETE':
         if (!$id) json_out(['error' => 'Missing id'], 400);
-        db()->prepare('DELETE FROM monitoring_visits WHERE id = ?')->execute([$id]);
+        $labelStmt = db()->prepare('SELECT visit_date FROM monitoring_visits WHERE id = ? AND archived_at IS NULL');
+        $labelStmt->execute([$id]);
+        $dateLabel = $labelStmt->fetchColumn();
+        if ($dateLabel === false) json_out(['error' => 'Monitoring visit not found'], 404);
+        db()->prepare('UPDATE monitoring_visits SET archived_at = CURRENT_TIMESTAMP WHERE id = ?')->execute([$id]);
+        record_history($user, 'Archive/Delete', 'Visits', 'visit', $id, 'Visit ' . $dateLabel);
         json_out(['ok' => true]);
 
     default:

@@ -9,6 +9,7 @@ require __DIR__ . '/_db.php';
 require __DIR__ . '/_auth.php';
 require __DIR__ . '/photo.php';
 require __DIR__ . '/_rules.php';
+require __DIR__ . '/_history.php';
 $user = require_login();
 if (!in_array($_SERVER['REQUEST_METHOD'], ['GET', 'POST'], true)) require_role('officer');
 
@@ -18,11 +19,12 @@ $id = isset($_GET['id']) ? (int)$_GET['id'] : null;
 // Same SELECT for the list and for one planting activity: joins the names of the site and species.
 const ACTIVITY_SELECT = 'SELECT b.id, b.site_id, b.species_id, b.group_name, b.quantity_planted, b.date_planted, b.photo_path, b.notes, b.created_at,
                             s.name AS site_name, sp.common_name AS species_name,
-                             (SELECT c.alive_count FROM monitoring_visits c WHERE c.activity_id = b.id
+                             (SELECT c.alive_count FROM monitoring_visits c WHERE c.activity_id = b.id AND c.archived_at IS NULL
                               ORDER BY c.visit_date DESC, c.id DESC LIMIT 1) AS latest_alive
                       FROM planting_activities b
                       JOIN sites s ON s.id = b.site_id
-                      JOIN species sp ON sp.id = b.species_id';
+                      JOIN species sp ON sp.id = b.species_id
+                      WHERE b.archived_at IS NULL AND s.archived_at IS NULL AND sp.archived_at IS NULL';
 
 // Reads and validates the JSON body. Returns [site_id, species_id, group, quantity, date, photo, notes] or stops with a 422.
 function activity_input(): array {
@@ -52,7 +54,7 @@ function activity_input(): array {
 switch ($method) {
     case 'GET':
         if ($id) {
-            $stmt = db()->prepare(ACTIVITY_SELECT . ' WHERE b.id = ?');
+            $stmt = db()->prepare(ACTIVITY_SELECT . ' AND b.id = ?');
             $stmt->execute([$id]);
             $row = $stmt->fetch();
             if (!$row) json_out(['error' => 'Planting activity not found'], 404);
@@ -72,6 +74,7 @@ switch ($method) {
             $visit = $pdo->prepare('INSERT INTO monitoring_visits (activity_id, visit_date, alive_count, photo_path, notes, created_by) VALUES (?, ?, ?, NULL, NULL, ?)');
             $visit->execute([$activityId, $date, $qty, $user['id']]);
             $pdo->commit();
+            record_history($user, 'Add', 'Planting Activities', 'planting_activity', $activityId, "$group planting");
         } catch (PDOException $e) {
             if ($pdo->inTransaction()) $pdo->rollBack();
             // 23000 = foreign key constraint: the chosen site or species does not exist
@@ -88,17 +91,23 @@ switch ($method) {
         check_quantity_not_below_alive($id, $qty);
         
         try {
-            $stmt = db()->prepare('UPDATE planting_activities SET site_id = ?, species_id = ?, group_name = ?, quantity_planted = ?, date_planted = ?, photo_path = ?, notes = ? WHERE id = ?');
+            $stmt = db()->prepare('UPDATE planting_activities SET site_id = ?, species_id = ?, group_name = ?, quantity_planted = ?, date_planted = ?, photo_path = ?, notes = ? WHERE id = ? AND archived_at IS NULL');
             $stmt->execute([$siteId, $speciesId, $group, $qty, $date, $photo, $notes, $id]);
         } catch (PDOException $e) {
             if ($e->getCode() === '23000') json_out(['error' => 'The chosen site or species does not exist'], 422);
             throw $e;
         }
+        record_history($user, 'Edit', 'Planting Activities', 'planting_activity', $id, "$group planting");
         json_out(['ok' => true]);
 
     case 'DELETE':
         if (!$id) json_out(['error' => 'Missing id'], 400);
-        db()->prepare('DELETE FROM planting_activities WHERE id = ?')->execute([$id]);
+        $labelStmt = db()->prepare('SELECT group_name FROM planting_activities WHERE id = ? AND archived_at IS NULL');
+        $labelStmt->execute([$id]);
+        $groupName = $labelStmt->fetchColumn();
+        if ($groupName === false) json_out(['error' => 'Planting activity not found'], 404);
+        db()->prepare('UPDATE planting_activities SET archived_at = CURRENT_TIMESTAMP WHERE id = ?')->execute([$id]);
+        record_history($user, 'Archive/Delete', 'Planting Activities', 'planting_activity', $id, "$groupName planting");
         json_out(['ok' => true]);
 
     default:

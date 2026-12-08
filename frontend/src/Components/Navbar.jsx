@@ -1,5 +1,6 @@
 import { Link, NavLink } from 'react-router-dom'
-import { LayoutDashboard, MapPin, Leaf, Sprout, CalendarCheck, Trophy, TreeDeciduous, LogOut, X } from 'lucide-react'
+import { LayoutDashboard, MapPin, Leaf, Sprout, CalendarCheck, Trophy, TreeDeciduous, LogOut, X, Settings, History } from 'lucide-react'
+import { useState } from 'react'
 import { useAuth } from '../AuthContext.jsx'
 
 // roles: who can see this link. The server still checks the role too.
@@ -14,6 +15,7 @@ const links = [
 
 export default function Navbar({ open, onClose }) {
   const { user, logout } = useAuth()
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const initial = (user?.name || '?').charAt(0).toUpperCase()
   const visibleLinks = links.filter((l) => l.roles.includes(user?.role))
   const roleLabel = user?.role === 'officer' ? 'Environment Officer' : 'Volunteer'
@@ -41,17 +43,22 @@ export default function Navbar({ open, onClose }) {
       </nav>
 
       <div className="sidebar-foot">
-        <div className="userbox">
-          <span className="avatar" aria-hidden="true">{initial}</span>
-          <span className="username">
-            {user?.name}
-            <small style={{ display: 'block', opacity: 0.7, fontSize: '0.75em' }}>{roleLabel}</small>
-          </span>
+        <div className="profile-settings-row">
+          <div className="userbox">
+            <span className="avatar" aria-hidden="true">{initial}</span>
+            <span className="username">
+              {user?.name}
+              <small style={{ display: 'block', opacity: 0.7, fontSize: '0.75em' }}>{roleLabel}</small>
+            </span>
+          </div>
+          <button type="button" className="settings-toggle" onClick={() => setSettingsOpen((v) => !v)} aria-expanded={settingsOpen} aria-label="Settings">
+            <Settings size={18} aria-hidden="true" />
+          </button>
         </div>
-        <button type="button" onClick={logout}>
-          <LogOut size={16} aria-hidden="true" />
-          Log out
-        </button>
+        {settingsOpen && <div className="settings-menu">
+          <NavLink to="/history"><History size={16} aria-hidden="true" />History</NavLink>
+          <button type="button" onClick={logout}><LogOut size={16} aria-hidden="true" />Logout</button>
+        </div>}
       </div>
     </aside>
   )

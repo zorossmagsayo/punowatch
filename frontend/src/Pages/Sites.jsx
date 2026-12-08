@@ -87,12 +87,12 @@ export default function Sites() {
   }
 
   async function remove(site) {
-      if (!confirm(`Delete "${site.name}"? Its plantings and visits will be deleted too.`)) return
+      if (!confirm(`Archive "${site.name}"? You can restore it from History.`)) return
       try {
       setError('')
       setNotification(null)
       await api.del(`sites.php?id=${site.id}`)
-      setNotification({ type: 'delete', message: `Site "${site.name}" deleted.` })
+      setNotification({ type: 'delete', message: `Site "${site.name}" archived.` })
       load()
     } catch (e) {
       setError(e.message)

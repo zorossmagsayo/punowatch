@@ -84,12 +84,12 @@ export default function Species() {
   }
 
   async function remove(s) {
-    if (!confirm(`Delete "${s.common_name}"?`)) return
+    if (!confirm(`Archive "${s.common_name}"? You can restore it from History.`)) return
     try {
       setError('')
       setNotification(null)
       await api.del(`species.php?id=${s.id}`)
-      setNotification({ type: 'delete', message: `Species "${s.common_name}" deleted.` })
+      setNotification({ type: 'delete', message: `Species "${s.common_name}" archived.` })
       load()
     } catch (e) {
       setError(e.message)

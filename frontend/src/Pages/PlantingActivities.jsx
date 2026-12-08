@@ -133,12 +133,12 @@ export default function PlantingActivities() {
   }
 
   async function remove(b) {
-    if (!confirm(`Delete this planting of ${b.species_name} at ${b.site_name}? Its visits will be deleted too.`)) return
+    if (!confirm(`Archive this planting of ${b.species_name} at ${b.site_name}? You can restore it from History.`)) return
     try {
       setError('')
       setNotification(null)
       await api.del(`planting_activities.php?id=${b.id}`)
-      setNotification({ type: 'delete', message: `Planting at ${b.site_name} deleted.` })
+      setNotification({ type: 'delete', message: `Planting at ${b.site_name} archived.` })
       load()
     } catch (e) {
       setError(e.message)

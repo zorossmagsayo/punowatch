@@ -16,8 +16,8 @@ $activities = db()->query(
              ORDER BY c.visit_date DESC, c.id DESC LIMIT 1) AS latest_alive
      FROM planting_activities b'
 )->fetchAll();
-$sites = db()->query('SELECT id, name FROM sites ORDER BY name')->fetchAll();
-$species = db()->query('SELECT id, common_name FROM species ORDER BY common_name')->fetchAll();
+$sites = db()->query('SELECT id, name FROM sites WHERE archived_at IS NULL ORDER BY name')->fetchAll();
+$species = db()->query('SELECT id, common_name FROM species WHERE archived_at IS NULL ORDER BY common_name')->fetchAll();
 $visitsCount = (int)db()->query('SELECT COUNT(*) FROM monitoring_visits')->fetchColumn();
 
 $monitoringCutoff = db()->query('SELECT DATE_SUB(CURDATE(), INTERVAL 30 DAY)')->fetchColumn();
@@ -95,8 +95,8 @@ foreach ($species as $s) $bySpecies[$s['id']] = new_total(['id' => (int)$s['id']
 
 foreach ($activities as $b) {
     add_activity($overall, $b);
-    add_activity($bySite[$b['site_id']], $b);
-    add_activity($bySpecies[$b['species_id']], $b);
+    if (isset($bySite[$b['site_id']])) add_activity($bySite[$b['site_id']], $b);
+    if (isset($bySpecies[$b['species_id']])) add_activity($bySpecies[$b['species_id']], $b);
 }
 
 $withRate = fn(array $t) => $t + ['survival_rate' => survival_rate($t)];

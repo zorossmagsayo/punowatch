@@ -8,6 +8,7 @@ import Species from './Pages/Species.jsx'
 import PlantingActivities from './Pages/PlantingActivities.jsx'
 import MonitoringVisits from './Pages/MonitoringVisits.jsx'
 import SurvivalRanking from './Pages/SurvivalRanking.jsx'
+import HistoryPage from './Pages/History.jsx'
 
 // Only the environment officer can open these pages. Everyone else goes to Plantings.
 function OfficerOnly({ children }) {
@@ -27,6 +28,7 @@ export default function App() {
         <Route path="/planting-activities" element={<PlantingActivities />} />
         <Route path="/monitoring-visits" element={<MonitoringVisits />} />
         <Route path="/survival-ranking" element={<OfficerOnly><SurvivalRanking /></OfficerOnly>} />
+        <Route path="/history" element={<HistoryPage />} />
         <Route path="*" element={<p className="muted">Page not found.</p>} />
       </Route>
     </Routes>

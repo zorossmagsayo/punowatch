@@ -121,12 +121,12 @@ export default function MonitoringVisits() {
   }
 
   async function remove(c) {
-    if (!confirm('Delete this visit?')) return
+    if (!confirm('Archive this visit? You can restore it from History.')) return
     try {
       setError('')
       setNotification(null)
       await api.del(`monitoring_visits.php?id=${c.id}`)
-      setNotification({ type: 'delete', message: `Visit for ${c.species_name} deleted.` })
+      setNotification({ type: 'delete', message: `Visit for ${c.species_name} archived.` })
       load()
     } catch (e) {
       setError(e.message)

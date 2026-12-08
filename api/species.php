@@ -7,7 +7,8 @@
 //   DELETE ?id=                           -> delete (refused if a planting activity uses it)
 require __DIR__ . '/_db.php';
 require __DIR__ . '/_auth.php';
-require_login();
+require __DIR__ . '/_history.php';
+$user = require_login();
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') require_role('officer');
 
 $method = $_SERVER['REQUEST_METHOD'];
@@ -31,39 +32,38 @@ function species_input(): array {
 switch ($method) {
     case 'GET':
         if ($id) {
-            $stmt = db()->prepare('SELECT id, common_name, scientific_name, created_at FROM species WHERE id = ?');
+            $stmt = db()->prepare('SELECT id, common_name, scientific_name, created_at FROM species WHERE id = ? AND archived_at IS NULL');
             $stmt->execute([$id]);
             $row = $stmt->fetch();
             if (!$row) json_out(['error' => 'Species not found'], 404);
             json_out($row);
         }
-        json_out(db()->query('SELECT id, common_name, scientific_name, created_at FROM species ORDER BY common_name')->fetchAll());
+        json_out(db()->query('SELECT id, common_name, scientific_name, created_at FROM species WHERE archived_at IS NULL ORDER BY id DESC')->fetchAll());
 
     case 'POST':
         [$common, $scientific] = species_input();
         $stmt = db()->prepare('INSERT INTO species (common_name, scientific_name) VALUES (?, ?)');
         $stmt->execute([$common, $scientific]);
+        record_history($user, 'Add', 'Species', 'species', (int)db()->lastInsertId(), $common);
         json_out(['id' => (int)db()->lastInsertId(), 'common_name' => $common, 'scientific_name' => $scientific], 201);
 
     case 'PUT':
         if (!$id) json_out(['error' => 'Missing id'], 400);
         [$common, $scientific] = species_input();
-        $stmt = db()->prepare('UPDATE species SET common_name = ?, scientific_name = ? WHERE id = ?');
+        $stmt = db()->prepare('UPDATE species SET common_name = ?, scientific_name = ? WHERE id = ? AND archived_at IS NULL');
         $stmt->execute([$common, $scientific, $id]);
+        record_history($user, 'Edit', 'Species', 'species', $id, $common);
         json_out(['ok' => true]);
 
     case 'DELETE':
         if (!$id) json_out(['error' => 'Missing id'], 400);
-        try {
-            db()->prepare('DELETE FROM species WHERE id = ?')->execute([$id]);
-            json_out(['ok' => true]);
-        } catch (PDOException $e) {
-             // 23000 = foreign key constraint: a planting activity still uses this species
-            if ($e->getCode() === '23000') {
-                json_out(['error' => 'This species is used by a planting activity, so it cannot be deleted.'], 409);
-            }
-            throw $e;
-        }
+        $label = db()->prepare('SELECT common_name FROM species WHERE id = ? AND archived_at IS NULL');
+        $label->execute([$id]);
+        $common = $label->fetchColumn();
+        if ($common === false) json_out(['error' => 'Species not found'], 404);
+        db()->prepare('UPDATE species SET archived_at = CURRENT_TIMESTAMP WHERE id = ?')->execute([$id]);
+        record_history($user, 'Archive/Delete', 'Species', 'species', $id, $common);
+        json_out(['ok' => true]);
 
     default:
         json_out(['error' => 'Method not allowed'], 405);
