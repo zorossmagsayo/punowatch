@@ -12,24 +12,36 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') json_out(['error' => 'Method not allow
 
 $activities = db()->query(
     'SELECT b.id, b.site_id, b.species_id, b.quantity_planted,
-            (SELECT c.alive_count FROM monitoring_visits c WHERE c.activity_id = b.id
+            (SELECT c.alive_count FROM monitoring_visits c WHERE c.activity_id = b.id AND c.archived_at IS NULL
              ORDER BY c.visit_date DESC, c.id DESC LIMIT 1) AS latest_alive
-     FROM planting_activities b'
+     FROM planting_activities b
+     JOIN sites s ON s.id = b.site_id AND s.archived_at IS NULL
+     JOIN species sp ON sp.id = b.species_id AND sp.archived_at IS NULL
+     WHERE b.archived_at IS NULL'
 )->fetchAll();
 $sites = db()->query('SELECT id, name FROM sites WHERE archived_at IS NULL ORDER BY name')->fetchAll();
 $species = db()->query('SELECT id, common_name FROM species WHERE archived_at IS NULL ORDER BY common_name')->fetchAll();
-$visitsCount = (int)db()->query('SELECT COUNT(*) FROM monitoring_visits')->fetchColumn();
+$visitsCount = (int)db()->query(
+    'SELECT COUNT(*) FROM monitoring_visits v
+     JOIN planting_activities b ON b.id = v.activity_id AND b.archived_at IS NULL
+     JOIN sites s ON s.id = b.site_id AND s.archived_at IS NULL
+     JOIN species sp ON sp.id = b.species_id AND sp.archived_at IS NULL
+     WHERE v.archived_at IS NULL'
+)->fetchColumn();
 
 $monitoringCutoff = db()->query('SELECT DATE_SUB(CURDATE(), INTERVAL 30 DAY)')->fetchColumn();
 $needsMonitoringCountQuery = db()->prepare(
     'SELECT COUNT(*)
      FROM planting_activities b
      LEFT JOIN (
-         SELECT activity_id, MAX(visit_date) AS last_visit_date
-         FROM monitoring_visits
-         GROUP BY activity_id
+         SELECT v.activity_id, MAX(v.visit_date) AS last_visit_date
+         FROM monitoring_visits v
+         WHERE v.archived_at IS NULL
+         GROUP BY v.activity_id
      ) lv ON lv.activity_id = b.id
-     WHERE lv.last_visit_date IS NULL OR lv.last_visit_date < :cutoff'
+     JOIN sites s ON s.id = b.site_id AND s.archived_at IS NULL
+     JOIN species sp ON sp.id = b.species_id AND sp.archived_at IS NULL
+     WHERE b.archived_at IS NULL AND (lv.last_visit_date IS NULL OR lv.last_visit_date < :cutoff)'
 );
 $needsMonitoringCountQuery->execute(['cutoff' => $monitoringCutoff]);
 $needsMonitoringCount = (int)$needsMonitoringCountQuery->fetchColumn();
@@ -41,11 +53,13 @@ $needsMonitoringQuery = db()->prepare(
      JOIN sites s ON s.id = b.site_id
      JOIN species sp ON sp.id = b.species_id
      LEFT JOIN (
-         SELECT activity_id, MAX(visit_date) AS last_visit_date
-         FROM monitoring_visits
-         GROUP BY activity_id
+         SELECT v.activity_id, MAX(v.visit_date) AS last_visit_date
+         FROM monitoring_visits v
+         WHERE v.archived_at IS NULL
+         GROUP BY v.activity_id
      ) lv ON lv.activity_id = b.id
-     WHERE lv.last_visit_date IS NULL OR lv.last_visit_date < :cutoff
+     WHERE b.archived_at IS NULL AND s.archived_at IS NULL AND sp.archived_at IS NULL
+       AND (lv.last_visit_date IS NULL OR lv.last_visit_date < :cutoff)
      ORDER BY (lv.last_visit_date IS NOT NULL), lv.last_visit_date ASC, b.date_planted ASC, b.id ASC
      LIMIT 5'
 );
@@ -63,7 +77,10 @@ $trend = array_map(function (array $m): array {
     "SELECT DATE_FORMAT(v.visit_date, '%Y-%m') AS month, COUNT(*) AS visits,
             SUM(v.alive_count) AS alive, SUM(a.quantity_planted) AS planted
      FROM monitoring_visits v
-     JOIN planting_activities a ON a.id = v.activity_id
+     JOIN planting_activities a ON a.id = v.activity_id AND a.archived_at IS NULL
+     JOIN sites s ON s.id = a.site_id AND s.archived_at IS NULL
+     JOIN species sp ON sp.id = a.species_id AND sp.archived_at IS NULL
+     WHERE v.archived_at IS NULL
      GROUP BY month
      ORDER BY month"
 )->fetchAll());
